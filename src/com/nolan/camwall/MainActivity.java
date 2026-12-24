@@ -121,7 +121,6 @@ public class MainActivity extends Activity {
     private boolean showClock = true;      // 2.6: optional wall clock
     private String apiType = "auto";       // auto / legacy / se
     private String deviceId = "";          // manual device ID for new SE
-    private String updateUrl = "";         // 2.5: optional APK direct link (empty = off)
     // 2.8: Cloudflare Access service token (optional). When the box
     // reaches EasyNVR through a Cloudflare Tunnel hostname protected by
     // Access, the app cannot do the browser login, so every EasyNVR
@@ -383,7 +382,6 @@ public class MainActivity extends Activity {
         showClock = p.getBoolean("showClock", true);
         apiType = p.getString("apiType", "auto");
         deviceId = p.getString("deviceId", "");
-        updateUrl = p.getString("updateUrl", "");
         cfAccessClientId = trimOrEmpty(p.getString("cfAccessClientId", ""));
         cfAccessClientSecret = trimOrEmpty(
                 p.getString("cfAccessClientSecret", ""));
@@ -2088,147 +2086,8 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Minimal direct-link update: download a plain .apk URL and install. */
-    private void downloadUpdateApk(final String url, final Button btn) {
-        if (url.length() == 0) {
-            setUpdateStatus("直链是空的。日常更新请用上面的扫码上传；"
-                    + "直链只适合自己有托管地址（如 NAS 上放 CamWall.apk）时填。");
-            return;
-        }
-        if (!url.startsWith("http://") && !url.startsWith("https://")) {
-            setUpdateStatus("直链要以 http:// 或 https:// 开头，并直接指向 .apk 文件。");
-            return;
-        }
-        if (updateBusy) {
-            setUpdateStatus("正在处理另一个更新，请稍等。");
-            return;
-        }
-        updateBusy = true;
-        updateUrl = url;
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-                .putString("updateUrl", updateUrl).commit();
-        btn.setEnabled(false);
-        btn.setText("下载中…");
-        setUpdateStatus("正在下载更新包…");
-        new Thread(new Runnable() {
-            @Override public void run() {
-                String error = null;
-                String info = "";
-                File part = new File(ApkProvider.updateDir(MainActivity.this),
-                        "CamWall.apk.part");
-                try {
-                    downloadToFile(url, part);
-                    info = verifyAndStageApk(part,
-                            ApkProvider.updateApk(MainActivity.this));
-                } catch (Exception e) {
-                    error = e.getMessage() != null
-                            ? e.getMessage() : String.valueOf(e);
-                    try { part.delete(); } catch (Exception ignored) {}
-                }
-                updateBusy = false;
-                final String err = error;
-                final String okInfo = info;
-                runOnUiThread(new Runnable() {
-                    @Override public void run() {
-                        btn.setEnabled(true);
-                        btn.setText("下载直链 APK 并安装");
-                        if (err != null) {
-                            setUpdateStatus("直链更新失败：" + err);
-                            Toast.makeText(MainActivity.this,
-                                    "直链更新失败，原因见更新状态",
-                                    Toast.LENGTH_LONG).show();
-                        } else {
-                            setUpdateStatus("下载并校验通过（" + okInfo
-                                    + "），打开安装器…");
-                            launchInstaller();
-                        }
-                    }
-                });
-            }
-        }).start();
-    }
-
-    private void downloadToFile(String urlStr, File part) throws Exception {
-        String current = urlStr;
-        for (int hop = 0; hop <= 5; hop++) {
-            HttpURLConnection conn = null;
-            try {
-                URL url = new URL(current);
-                conn = (HttpURLConnection) url.openConnection();
-                conn.setConnectTimeout(10000);
-                conn.setReadTimeout(30000);
-                conn.setInstanceFollowRedirects(false);
-                conn.setRequestProperty("User-Agent", "CamWall/" + APP_VERSION_NAME);
-                // 2.8: no CF-Access headers here on purpose -- the APK
-                // direct link is an arbitrary host, not EasyNVR.
-                // 2.9: always install TlsCompat (TLS 1.2 on 4.4 +
-                // bundled roots); ignoreCert only switches trust mode.
-                if (conn instanceof HttpsURLConnection) {
-                    TlsCompat.apply((HttpsURLConnection) conn, ignoreCert);
-                }
-                int code = conn.getResponseCode();
-                if (code == 301 || code == 302 || code == 303
-                        || code == 307 || code == 308) {
-                    String loc = conn.getHeaderField("Location");
-                    if (loc == null || loc.length() == 0) {
-                        throw new Exception("服务器重定向但没给新地址（HTTP "
-                                + code + "）");
-                    }
-                    current = new URL(url, loc).toString();
-                    continue;
-                }
-                if (code != 200) {
-                    throw new Exception("下载失败，服务器返回 HTTP " + code
-                            + "（确认直链能直接下到 .apk）");
-                }
-                long total = conn.getContentLength();
-                if (total > UPDATE_MAX_BYTES) {
-                    throw new Exception("文件太大（" + mbText(total)
-                            + "，上限 50MB），不像 CamWall.apk");
-                }
-                InputStream in = conn.getInputStream();
-                BufferedOutputStream out = new BufferedOutputStream(
-                        new FileOutputStream(part), 65536);
-                try {
-                    byte[] buf = new byte[16384];
-                    long done = 0;
-                    long lastUi = 0;
-                    int n;
-                    while ((n = in.read(buf)) != -1) {
-                        out.write(buf, 0, n);
-                        done += n;
-                        if (done > UPDATE_MAX_BYTES) {
-                            throw new Exception("文件超过 50MB 上限，已停止");
-                        }
-                        long now = System.currentTimeMillis();
-                        if (now - lastUi >= 300) {
-                            lastUi = now;
-                            setUpdateStatus("正在下载更新包…"
-                                    + mbText(done)
-                                    + (total > 0 ? " / " + mbText(total)
-                                            + "（" + (done * 100 / total) + "%）"
-                                            : ""));
-                        }
-                    }
-                } finally {
-                    try { out.close(); } catch (Exception ignored) {}
-                    try { in.close(); } catch (Exception ignored) {}
-                }
-                if (total > 0 && part.length() != total) {
-                    throw new Exception("下载不完整（应 " + mbText(total)
-                            + "，实际 " + mbText(part.length()) + "）");
-                }
-                return;
-            } finally {
-                if (conn != null) conn.disconnect();
-            }
-        }
-        throw new Exception("重定向次数太多，确认直链是否正确");
-    }
-
     // ---------- 3.10: online update (GitHub Releases, manual check) ----------
-    // Clicking the version at the bottom of settings (or the button in
-    // the update card) fetches update.json from GitHub Releases, same
+    // Clicking 检查更新 in settings fetches update.json from GitHub Releases, same
     // protocol as NetTool. Manual only: nothing checks on startup, so a
     // box with no GitHub route never stalls or nags. Download verifies
     // sha256 first, then package name + archive versionCode, then the
@@ -6362,8 +6221,7 @@ public class MainActivity extends Activity {
         StringBuilder sb = new StringBuilder();
         sb.append("CamWall ").append(APP_VERSION_NAME)
           .append(" (versionCode ").append(APP_VERSION_CODE).append(")")
-          .append("  更新直链: ")
-          .append(updateUrl.length() > 0 ? mask(updateUrl) : "未填(扫码上传更新)")
+          .append("  更新: GitHub 在线 / 扫码上传")
           .append("\n模式: ").append(mode)
           .append("  EasyNVR: ").append(mask(base))
           .append("  优先协议: ").append(protocol)
