@@ -1,0 +1,9 @@
+# Signing key: NEVER commit. CI gets it from the KEYSTORE_BASE64 secret.
+debug.keystore
+*.keystore
+*keystore-base64*.txt
+# Build outputs
+build/
+*.apk
+*.apk.idsig
+update.json
