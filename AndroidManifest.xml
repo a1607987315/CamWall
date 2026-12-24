@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.nolan.camwall"
-    android:versionCode="34"
-    android:versionName="3.13">
+    android:versionCode="35"
+    android:versionName="3.14">
 
     <!-- targetSdk must be >= 26: below that, Android 8+ always returns
          false from canRequestPackageInstalls() even when the user has

@@ -133,8 +133,8 @@ public class MainActivity extends Activity {
     private TextView updateStatusView;
     private TextView helpBar; // 3.7 bottom help bar (focus/long-press)
     private volatile boolean updateBusy = false;
-    private static final String APP_VERSION_NAME = "3.13";
-    private static final int APP_VERSION_CODE = 34;
+    private static final String APP_VERSION_NAME = "3.14";
+    private static final int APP_VERSION_CODE = 35;
     // 3.13: set when update install is waiting on the unknown-sources
     // grant; onResume retries the installer once the user returns.
     private boolean pendingInstallAfterGrant = false;
@@ -2443,14 +2443,11 @@ public class MainActivity extends Activity {
         cur.addView(baseInput);
         setBaseInput = baseInput;
         attachHelp(baseInput, "局域网 IP 或反代/Tunnel 域名，可带路径前缀。不要写 Basic Auth 用户密码在地址里，会顶掉 EasyNVR 登录；走 Tunnel 在下方填 Access service token。");
-        // 2.3: saved URL history + phone QR fill (remote typing is painful).
-        cur.addView(label("保存的网址记录"));
-        final LinearLayout historyBox = new LinearLayout(this);
-        historyBox.setOrientation(LinearLayout.VERTICAL);
-        cur.addView(historyBox);
-        setHistoryBox = historyBox;
-        renderHistory(historyBox, baseInput);
-        Button qrBtn = styledButton("手机扫码填入（二维码）", true);
+        // 2.3: phone QR fill (remote typing is painful). 3.14: moved
+        // directly under the address field and renamed to say both
+        // jobs -- buried under the URL history as "填入" only, the
+        // user could not find the scan entry in 3.13.
+        Button qrBtn = styledButton("手机扫码填入 / 上传更新（二维码）", true);
         LinearLayout.LayoutParams qlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -2461,6 +2458,12 @@ public class MainActivity extends Activity {
         });
         cur.addView(qrBtn);
         attachHelp(qrBtn, "盒子显示二维码，手机同局域网扫码填配置或上传新版 APK，不用遥控器打字。只存地址不存密码。");
+        cur.addView(label("保存的网址记录"));
+        final LinearLayout historyBox = new LinearLayout(this);
+        historyBox.setOrientation(LinearLayout.VERTICAL);
+        cur.addView(historyBox);
+        setHistoryBox = historyBox;
+        renderHistory(historyBox, baseInput);
 
         cur.addView(label("接口类型"));
         final SegGroup apiGroup = new SegGroup("接口类型",
@@ -2587,9 +2590,10 @@ public class MainActivity extends Activity {
         cur.addView(followBox);
         cur.addView(certBox);
 
-        // 3.13 slimmed: one check-update entry only. QR upload lives on
-        // the server card button above (same page); direct-link input
-        // and the duplicate bottom version button were removed.
+        // 3.13 slimmed: direct-link input and the duplicate bottom
+        // version button were removed. 3.14: the QR-upload button is
+        // back here too -- removing it left scan upload undiscoverable
+        // (the server-card button read as fill-in only). Same QR page.
         cur = card(box, "版本更新");
         Button onlineBtn = styledButton("检查更新（当前 " + APP_VERSION_NAME + "）", true);
         LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(
@@ -2601,7 +2605,18 @@ public class MainActivity extends Activity {
             @Override public void onClick(View v) { checkOnlineUpdate(); }
         });
         cur.addView(onlineBtn);
-        attachHelp(onlineBtn, "点才查：连 GitHub 看新版，下载校验后安装。连不上用上方扫码上传。");
+        attachHelp(onlineBtn, "点才查：连 GitHub 看新版，下载校验后安装。连不上用下方扫码上传。");
+        Button qrUpdBtn = styledButton("手机扫码上传更新（二维码）", false);
+        LinearLayout.LayoutParams qulp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        qulp.topMargin = dp(10);
+        qrUpdBtn.setLayoutParams(qulp);
+        qrUpdBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showQrConfig(); }
+        });
+        cur.addView(qrUpdBtn);
+        attachHelp(qrUpdBtn, "盒子显示二维码，手机同局域网扫码上传新版 APK 安装；同一页也能填配置。");
         final TextView updStatus = new TextView(this);
         updStatus.setTextColor(UI_ACCENT);
         updStatus.setTextSize(14);
