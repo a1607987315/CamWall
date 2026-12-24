@@ -1717,7 +1717,7 @@ public class MainActivity extends Activity {
                     + "<form method=post action='/submit?t=" + qrToken + "'>"
                     + "<label>EasyNVR 地址</label>"
                     + "<input name=base value='" + htmlEscape(curBase)
-                    + "' placeholder='如 192.168.1.10:10000' required>"
+                    + "' placeholder='如 192.168.100.90:10000' required>"
                     + "<label>用户名</label>"
                     + "<input name=username value='" + htmlEscape(curUser) + "'>"
                     + "<label>密码（留空则不修改盒子现有密码）</label>"
@@ -2555,7 +2555,7 @@ public class MainActivity extends Activity {
 
         cur.addView(label("EasyNVR 地址"));
         final EditText baseInput = input(base, false);
-        baseInput.setHint("例如 http://192.168.1.10:10000（可不写 http://）");
+        baseInput.setHint("例如 http://192.168.100.90:10000（可不写 http://）");
         cur.addView(baseInput);
         setBaseInput = baseInput;
         attachHelp(baseInput, "局域网 IP 或反代/Tunnel 域名，可带路径前缀。不要写 Basic Auth 用户密码在地址里，会顶掉 EasyNVR 登录；走 Tunnel 在下方填 Access service token。");
@@ -2732,7 +2732,7 @@ public class MainActivity extends Activity {
         attachHelp(uploadBtn, "不用 adb：手机扫码选择新版 CamWall.apk 上传，盒子校验包名和签名后打开安装器，遥控器确认。");
         cur.addView(label("APK 直链（可选）"));
         final EditText updateInput = input(updateUrl, false);
-        updateInput.setHint("例如 http://192.168.1.10:8080/CamWall.apk（可留空）");
+        updateInput.setHint("例如 http://192.168.100.90:8080/CamWall.apk（可留空）");
         cur.addView(updateInput);
         attachHelp(updateInput, "自己有托管地址时才有用；留空不影响在线检查和扫码上传。不会自动检查更新，点按钮或底部版本号才查。");
         Button dlBtn = styledButton("下载直链 APK 并安装", false);
@@ -3138,7 +3138,7 @@ public class MainActivity extends Activity {
                     } else if (log.contains("HTTP 404")) {
                         title = "接口不存在（HTTP 404）";
                         msg = "地址能连上，但接口路径不存在。"
-                                + "\n请确认地址带 Web 端口 10000（如 http://192.168.1.10:10000），接口类型选「自动检测」，并填用户名/密码。"
+                                + "\n请确认地址带 Web 端口 10000（如 http://192.168.100.90:10000），接口类型选「自动检测」，并填用户名/密码。"
                                 + "\n也可以用直连模式：从 EasyNVR 网页复制播放地址逐路粘贴。"
                                 + "\n\n检测过程：\n" + log;
                     } else {
