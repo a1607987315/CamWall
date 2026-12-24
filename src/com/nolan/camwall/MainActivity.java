@@ -134,8 +134,11 @@ public class MainActivity extends Activity {
     private TextView updateStatusView;
     private TextView helpBar; // 3.7 bottom help bar (focus/long-press)
     private volatile boolean updateBusy = false;
-    private static final String APP_VERSION_NAME = "3.12";
-    private static final int APP_VERSION_CODE = 33;
+    private static final String APP_VERSION_NAME = "3.13";
+    private static final int APP_VERSION_CODE = 34;
+    // 3.13: set when update install is waiting on the unknown-sources
+    // grant; onResume retries the installer once the user returns.
+    private boolean pendingInstallAfterGrant = false;
     private static final long UPDATE_MAX_BYTES = 50L * 1024 * 1024;
     private volatile String detectedApi = ""; // legacy / se after auto-detection
     private volatile String seToken = "";
@@ -506,6 +509,18 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         active = true;
+        if (pendingInstallAfterGrant) {
+            pendingInstallAfterGrant = false;
+            if (Build.VERSION.SDK_INT < 26
+                    || getPackageManager().canRequestPackageInstalls()) {
+                handler.post(new Runnable() {
+                    @Override public void run() { launchInstaller(); }
+                });
+            } else {
+                setUpdateStatus("还没允许 CamWall 安装应用，更新包已下载好，"
+                        + "允许后重新点更新即可安装。");
+            }
+        }
         if (wallMode && !diagMode) {
             for (Channel c : channels) if (!c.playing) connect(c);
         }
@@ -2020,14 +2035,16 @@ public class MainActivity extends Activity {
         }
         if (Build.VERSION.SDK_INT >= 26
                 && !getPackageManager().canRequestPackageInstalls()) {
-            setUpdateStatus("系统还没允许 CamWall 安装应用：请在打开的设置页允许后，"
-                    + "回来重新点更新。");
+            setUpdateStatus("系统还没允许 CamWall 安装应用：请在打开的设置页允许，"
+                    + "返回后会自动继续安装。");
             try {
                 Intent i = new Intent(
                         Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                         Uri.parse("package:" + getPackageName()));
-                startActivity(i);
+                pendingInstallAfterGrant = true;
+                startActivityForResult(i, 4713);
             } catch (Exception e) {
+                pendingInstallAfterGrant = false;
                 Toast.makeText(this, "请在系统设置里允许未知来源安装",
                         Toast.LENGTH_LONG).show();
             }
@@ -2046,11 +2063,12 @@ public class MainActivity extends Activity {
         Intent intent = new Intent(Intent.ACTION_VIEW);
         intent.setDataAndType(uri,
                 "application/vnd.android.package-archive");
-        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_ACTIVITY_NEW_TASK);
         try {
             startActivity(intent);
             setUpdateStatus("已打开系统安装器，请用遥控器确认安装。"
-                    + "装完打开 CamWall，设置页底部应显示新版本号。");
+                    + "装完打开 CamWall，设置页应显示新版本号。");
             return;
         } catch (Exception e) {
             // Fall through to file:// for very old firmware without a
@@ -2304,7 +2322,7 @@ public class MainActivity extends Activity {
                         } catch (Exception e) {
                             updateBusy = false;
                             setUpdateStatus("发现新版本 " + info.versionName
-                                    + "，但弹窗打不开，请再点一次版本号。");
+                                    + "，但弹窗打不开，请再点一次检查更新。");
                         }
                     }
                 });
@@ -2543,7 +2561,7 @@ public class MainActivity extends Activity {
         title.setTypeface(Typeface.DEFAULT_BOLD);
         box.addView(title);
         TextView subtitle = new TextView(this);
-        subtitle.setText("EasyNVR 通道 · 多路播放 · 云台控制（焦点移到选项，底部显示说明；长按也可看）");
+        subtitle.setText("EasyNVR 通道 · 多路播放 · 云台控制");
         subtitle.setTextColor(UI_MUTED);
         subtitle.setTextSize(14);
         subtitle.setPadding(dp(2), dp(8), 0, dp(6));
@@ -2710,12 +2728,11 @@ public class MainActivity extends Activity {
         cur.addView(followBox);
         cur.addView(certBox);
 
-        // 2.5: built-in update (phone QR upload, adb on these boxes is
-        // flaky) + direct-link box. 3.10 adds manual online check
-        // against GitHub Releases (also on the version button at the
-        // very bottom). Nothing checks by itself on startup.
-        cur = card(box, "版本更新（当前 " + APP_VERSION_NAME + "）");
-        Button onlineBtn = styledButton("在线检查更新（GitHub）", true);
+        // 3.13 slimmed: one check-update entry only. QR upload lives on
+        // the server card button above (same page); direct-link input
+        // and the duplicate bottom version button were removed.
+        cur = card(box, "版本更新");
+        Button onlineBtn = styledButton("检查更新（当前 " + APP_VERSION_NAME + "）", true);
         LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -2725,42 +2742,13 @@ public class MainActivity extends Activity {
             @Override public void onClick(View v) { checkOnlineUpdate(); }
         });
         cur.addView(onlineBtn);
-        attachHelp(onlineBtn, "点才查，不会自动检查：连 GitHub 看有没有新版，下载后校验 sha256、包名和签名才安装。连不上 GitHub 就用下面的扫码上传。");
-        Button uploadBtn = styledButton("手机扫码上传 APK 更新（二维码）", false);
-        LinearLayout.LayoutParams ulp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
-        ulp.topMargin = dp(8);
-        uploadBtn.setLayoutParams(ulp);
-        uploadBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { showQrConfig(); }
-        });
-        cur.addView(uploadBtn);
-        attachHelp(uploadBtn, "不用 adb：手机扫码选择新版 CamWall.apk 上传，盒子校验包名和签名后打开安装器，遥控器确认。");
-        cur.addView(label("APK 直链（可选）"));
-        final EditText updateInput = input(updateUrl, false);
-        updateInput.setHint("例如 http://192.168.100.90:8080/CamWall.apk（可留空）");
-        cur.addView(updateInput);
-        attachHelp(updateInput, "自己有托管地址时才有用；留空不影响在线检查和扫码上传。不会自动检查更新，点按钮或底部版本号才查。");
-        Button dlBtn = styledButton("下载直链 APK 并安装", false);
-        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
-        dlp.topMargin = dp(8);
-        dlp.bottomMargin = dp(8);
-        dlBtn.setLayoutParams(dlp);
+        attachHelp(onlineBtn, "点才查：连 GitHub 看新版，下载校验后安装。连不上用上方扫码上传。");
         final TextView updStatus = new TextView(this);
         updStatus.setTextColor(UI_ACCENT);
-        updStatus.setTextSize(15);
+        updStatus.setTextSize(14);
         updStatus.setSingleLine(false);
         updStatus.setPadding(dp(4), dp(6), dp(4), dp(4));
         updateStatusView = updStatus;
-        dlBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                downloadUpdateApk(updateInput.getText().toString().trim(), dlBtn);
-            }
-        });
-        cur.addView(dlBtn);
         cur.addView(updStatus);
 
         Button save = styledButton("保存并开始播放", true);
@@ -2810,7 +2798,6 @@ public class MainActivity extends Activity {
                 showClock = clockBox.isChecked();
                 apiType = apiGroup.value();
                 deviceId = deviceInput.getText().toString().trim();
-                updateUrl = updateInput.getText().toString().trim();
                 cfAccessClientId = cfIdInput.getText().toString().trim();
                 cfAccessClientSecret = cfSecretInput.getText().toString().trim();
                 detectedApi = "";
@@ -2850,7 +2837,6 @@ public class MainActivity extends Activity {
                         .putBoolean("showClock", showClock)
                         .putString("apiType", apiType)
                         .putString("deviceId", deviceId)
-                        .putString("updateUrl", updateUrl)
                         .putString("cfAccessClientId", cfAccessClientId)
                         .putString("cfAccessClientSecret", cfAccessClientSecret)
                         .commit();
@@ -2943,27 +2929,13 @@ public class MainActivity extends Activity {
         note.setLineSpacing(0, 1.2f);
         box.addView(note);
 
-        // 2.1 self-check: visible version at the very bottom of settings,
-        // so "did the new APK actually install?" is answerable at a glance
-        // (the 2.0 fix may simply not have reached the 4.4 box).
-        // 3.10: it is a real focusable button (solid fill, amber focus
-        // via styledButton) -- clicking it checks GitHub for an update,
-        // same as the button in the update card. Remote: direction keys
-        // down to it, OK to check.
-        Button version = styledButton("CamWall 版本 " + APP_VERSION_NAME
-                + "（versionCode " + APP_VERSION_CODE + "）· 点此检查更新",
-                false);
-        LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
-        vlp.topMargin = dp(22);
-        vlp.bottomMargin = dp(6);
-        version.setLayoutParams(vlp);
-        version.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { checkOnlineUpdate(); }
-        });
+        TextView version = new TextView(this);
+        version.setText("CamWall " + APP_VERSION_NAME
+                + "（versionCode " + APP_VERSION_CODE + "）");
+        version.setTextColor(UI_MUTED);
+        version.setTextSize(12);
+        version.setPadding(dp(4), dp(18), dp(4), dp(6));
         box.addView(version);
-        attachHelp(version, "当前版本。按 OK 检查 GitHub 有没有新版；下载后校验 sha256、包名和签名才安装。");
 
         FrameLayout frame = new FrameLayout(this);
         frame.setBackgroundColor(UI_BG);
@@ -2971,12 +2943,13 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
         helpBar = new TextView(this);
-        helpBar.setText("焦点移到选项显示说明 · 长按也可看");
+        helpBar.setText("");
         helpBar.setTextColor(UI_TEXT);
         helpBar.setBackgroundColor(UI_INPUT_FOCUS);
-        helpBar.setTextSize(14);
-        helpBar.setPadding(dp(28), dp(12), dp(28), dp(12));
-        helpBar.setSingleLine(false);
+        helpBar.setTextSize(12);
+        helpBar.setPadding(dp(28), dp(6), dp(28), dp(6));
+        helpBar.setSingleLine(true);
+        helpBar.setEllipsize(android.text.TextUtils.TruncateAt.END);
         FrameLayout.LayoutParams hlp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
