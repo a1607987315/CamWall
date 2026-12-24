@@ -134,8 +134,8 @@ public class MainActivity extends Activity {
     private TextView updateStatusView;
     private TextView helpBar; // 3.7 bottom help bar (focus/long-press)
     private volatile boolean updateBusy = false;
-    private static final String APP_VERSION_NAME = "3.10";
-    private static final int APP_VERSION_CODE = 31;
+    private static final String APP_VERSION_NAME = "3.11";
+    private static final int APP_VERSION_CODE = 32;
     private static final long UPDATE_MAX_BYTES = 50L * 1024 * 1024;
     private volatile String detectedApi = ""; // legacy / se after auto-detection
     private volatile String seToken = "";
@@ -160,6 +160,12 @@ public class MainActivity extends Activity {
     };
     private Button ptzButton;
     private Button muteButton;
+    // 3.11: Flyme-style bottom floating nav (light capsule over the
+    // dark wall): 监控墙 / 扫码 / 诊断 / 设置. diag/settings buttons
+    // moved here from the top bar; top keeps 静音/云台 only.
+    private LinearLayout bottomNav;
+    private Button navWallButton;
+    private Button navQrButton;
     // 3.0: grid cell count follows the selected channel count (auto
     // discovery used to show every discovered channel, e.g. 6 cells
     // for 3 cameras duplicated in EasyNVR, ignoring the 4 selected).
@@ -191,7 +197,15 @@ public class MainActivity extends Activity {
     private volatile String ptzLog = "";
     private boolean overlayShown = true;
     private final Runnable hideOverlayTask = new Runnable() {
-        @Override public void run() { setOverlayVisible(false); }
+        @Override public void run() {
+            View f = getCurrentFocus();
+            if (f != null && ((bottomNav != null && f.getParent() == bottomNav)
+                    || (overlayBar != null && f.getParent() == overlayBar))) {
+                handler.postDelayed(this, 5000);
+                return;
+            }
+            setOverlayVisible(false);
+        }
     };
     private boolean diagReturnToSettings = false;
     private volatile String lastHttpError = "";
@@ -1547,7 +1561,7 @@ public class MainActivity extends Activity {
         right.addView(diagView, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
-        Button close = styledButton("关闭（返回设置）", false);
+        Button close = styledButton("关闭", false);
         close.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { closeQrPage(); }
         });
@@ -3221,12 +3235,98 @@ public class MainActivity extends Activity {
         return b;
     }
 
+    /** 3.11 nav item paint: solid fills only (4.4-safe), direct event
+     *  painting. Selected = pale blue + accent text, focus = amber,
+     *  pressed = deep blue. */
+    private void paintNav(Button b, boolean selected) {
+        if (b.isPressed()) {
+            setRoundedBg(b, UI_PRESS, 24);
+            b.setTextColor(Color.WHITE);
+        } else if (b.isFocused()) {
+            setRoundedBg(b, UI_FOCUS, 24);
+            b.setTextColor(UI_FOCUS_TEXT);
+        } else if (selected) {
+            setRoundedBg(b, Color.rgb(224, 238, 255), 24);
+            b.setTextColor(UI_ACCENT);
+        } else {
+            setRoundedBg(b, Color.WHITE, 24);
+            b.setTextColor(UI_MUTED);
+        }
+        b.invalidate();
+    }
+
+    private Button navButton(String text, final boolean selected) {
+        final Button b = new Button(this);
+        b.setText(text);
+        b.setTextSize(15);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setAllCaps(false);
+        b.setMinHeight(dp(52));
+        b.setMinWidth(dp(104));
+        b.setPadding(dp(18), dp(8), dp(18), dp(8));
+        b.setFocusable(true);
+        softwareLayer(b);
+        paintNav(b, selected);
+        b.setOnFocusChangeListener(new View.OnFocusChangeListener() {
+            @Override public void onFocusChange(View v, boolean has) {
+                paintNav(b, selected);
+            }
+        });
+        return b;
+    }
+
+    private void buildBottomNav() {
+        if (bottomNav != null) return;
+        bottomNav = new LinearLayout(this);
+        bottomNav.setOrientation(LinearLayout.HORIZONTAL);
+        bottomNav.setGravity(Gravity.CENTER);
+        setRoundedBg(bottomNav, Color.WHITE, 30);
+        softwareLayer(bottomNav);
+        bottomNav.setPadding(dp(6), dp(6), dp(6), dp(6));
+        navWallButton = navButton("监控墙", true);
+        navWallButton.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (fullscreenIndex >= 0) {
+                    toggleFullscreen(fullscreenIndex);
+                } else if (!channels.isEmpty()) {
+                    channels.get(0).cell.requestFocus();
+                }
+                pokeOverlay();
+            }
+        });
+        navQrButton = navButton("扫码", false);
+        navQrButton.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showQrConfig(); }
+        });
+        diagButton = navButton("诊断", false);
+        diagButton.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showDiagnostics(false); }
+        });
+        settingsButton = navButton("设置", false);
+        settingsButton.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showSettings(); }
+        });
+        Button[] items = {navWallButton, navQrButton, diagButton, settingsButton};
+        for (int i = 0; i < items.length; i++) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (i > 0) lp.leftMargin = dp(4);
+            bottomNav.addView(items[i], lp);
+        }
+    }
+
     private void setOverlayVisible(boolean visible) {
         overlayShown = visible;
         if (overlayBar != null) {
             // 2.2: instant show/hide, no alpha animation (4.4 GPU ghosting).
             overlayBar.setAlpha(1f);
             overlayBar.setVisibility(visible ? View.VISIBLE : View.GONE);
+        }
+        if (bottomNav != null) {
+            bottomNav.setAlpha(1f);
+            bottomNav.setVisibility(visible && !ptzMode
+                    ? View.VISIBLE : View.GONE);
         }
         if (ptzPanel != null) updatePtzVisibility();
     }
@@ -3428,14 +3528,6 @@ public class MainActivity extends Activity {
         if (overlayBar == null) {
             overlayBar = new LinearLayout(this);
             overlayBar.setOrientation(LinearLayout.HORIZONTAL);
-            diagButton = overlayButton("诊断");
-            diagButton.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { showDiagnostics(false); }
-            });
-            settingsButton = overlayButton("⚙ 设置");
-            settingsButton.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { showSettings(); }
-            });
             ptzButton = overlayButton("云台");
             ptzButton.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { togglePtzMode(); }
@@ -3455,8 +3547,6 @@ public class MainActivity extends Activity {
             blp3.leftMargin = dp(8);
             overlayBar.addView(muteButton);
             overlayBar.addView(ptzButton, blp3);
-            overlayBar.addView(diagButton, blp);
-            overlayBar.addView(settingsButton, blp2);
         }
         if (clockView == null) {
             clockView = new TextView(this);
@@ -3487,9 +3577,20 @@ public class MainActivity extends Activity {
         lp.rightMargin = dp(10);
         root.addView(overlayBar, lp);
         overlayBar.bringToFront();
+        buildBottomNav();
+        detach(bottomNav);
+        FrameLayout.LayoutParams nlp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        nlp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+        nlp.bottomMargin = dp(14);
+        root.addView(bottomNav, nlp);
+        bottomNav.bringToFront();
         overlayShown = true;
         overlayBar.setAlpha(1f);
         overlayBar.setVisibility(View.VISIBLE);
+        bottomNav.setAlpha(1f);
+        bottomNav.setVisibility(ptzMode ? View.GONE : View.VISIBLE);
         attachPtzPanel();
         pokeOverlay();
         maybeShowHint();
@@ -3508,7 +3609,7 @@ public class MainActivity extends Activity {
         p.edit().putBoolean("uiHintSeen", true).commit();
         if (overlayHint == null) {
             overlayHint = new TextView(this);
-            overlayHint.setText("触摸屏幕或按遥控器任意键，显示设置 / 诊断");
+            overlayHint.setText("触摸屏幕或按遥控器任意键，显示底部导航");
             overlayHint.setTextColor(Color.WHITE);
             overlayHint.setTextSize(14);
             setRoundedBg(overlayHint, UI_LABEL_BG, 14);
@@ -3518,7 +3619,7 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-        lp.bottomMargin = dp(18);
+        lp.bottomMargin = dp(92);
         root.addView(overlayHint, lp);
         overlayHint.bringToFront();
         handler.postDelayed(new Runnable() {
@@ -3613,6 +3714,10 @@ public class MainActivity extends Activity {
                 && wallMode && !diagMode;
         ptzPanel.setVisibility(show ? View.VISIBLE : View.GONE);
         if (show) ptzPanel.bringToFront();
+        if (bottomNav != null) {
+            bottomNav.setVisibility(overlayShown && !ptzMode
+                    ? View.VISIBLE : View.GONE);
+        }
     }
 
     private void attachPtzPanel() {
@@ -6610,7 +6715,8 @@ public class MainActivity extends Activity {
                 if (event.getRepeatCount() > 0) return true;
                 View focused = getCurrentFocus();
                 if (focused == settingsButton || focused == diagButton
-                        || focused == ptzButton || focused == muteButton) {
+                        || focused == ptzButton || focused == muteButton
+                        || focused == navWallButton || focused == navQrButton) {
                     return super.onKeyDown(keyCode, event);
                 }
                 // 3.6: OK in fullscreen toggles the PTZ panel; OK in the
