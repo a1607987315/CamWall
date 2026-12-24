@@ -133,8 +133,8 @@ public class MainActivity extends Activity {
     private TextView updateStatusView;
     private TextView helpBar; // 3.7 bottom help bar (focus/long-press)
     private volatile boolean updateBusy = false;
-    private static final String APP_VERSION_NAME = "3.14";
-    private static final int APP_VERSION_CODE = 35;
+    private static final String APP_VERSION_NAME = "3.15";
+    private static final int APP_VERSION_CODE = 36;
     // 3.13: set when update install is waiting on the unknown-sources
     // grant; onResume retries the installer once the user returns.
     private boolean pendingInstallAfterGrant = false;
@@ -2153,8 +2153,11 @@ public class MainActivity extends Activity {
                             new AlertDialog.Builder(MainActivity.this)
                                     .setTitle("有新版本 " + info.versionName)
                                     .setMessage("当前 " + APP_VERSION_NAME
-                                            + "，新版 " + info.versionName
-                                            + "。下载后先校验 sha256、包名和签名，"
+                                            + "，新版 " + info.versionName + "。"
+                                            + (info.changelog.length() > 0
+                                                    ? "\n\n更新说明：\n" + info.changelog
+                                                    : "")
+                                            + "\n\n下载后先校验 sha256、包名和签名，"
                                             + "通过才打开安装器，遥控器确认安装。")
                                     .setPositiveButton("下载安装",
                                             new DialogInterface.OnClickListener() {

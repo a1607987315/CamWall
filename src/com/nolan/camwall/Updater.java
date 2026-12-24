@@ -52,6 +52,7 @@ final class Updater {
         String versionName = "";
         String apkUrl = "";
         String sha256 = "";
+        String changelog = "";
     }
 
     interface Progress {
@@ -88,6 +89,8 @@ final class Updater {
         i.versionName = strField(json, "versionName");
         i.apkUrl = strField(json, "apkUrl");
         i.sha256 = strField(json, "sha256").toLowerCase(Locale.US);
+        String cl = optStrField(json, "changelog");
+        i.changelog = cl == null ? "" : cl.trim();
         if (!i.apkUrl.startsWith("https://")) {
             throw new IOException("update.json 的 apkUrl 不是 https，已拒绝");
         }
@@ -97,12 +100,50 @@ final class Updater {
         return i;
     }
 
-    private static String strField(String json, String key)
+private static String strField(String json, String key)
+            throws IOException {
+        String v = optStrField(json, key);
+        if (v == null) throw new IOException("update.json 缺 " + key);
+        return v;
+    }
+
+    /** Optional string field; null when absent. Handles JSON escapes. */
+    private static String optStrField(String json, String key)
             throws IOException {
         Matcher m = Pattern.compile(
-                "\"" + key + "\"\\s*:\\s*\"([^\"]*)\"").matcher(json);
-        if (!m.find()) throw new IOException("update.json 缺 " + key);
-        return m.group(1);
+                "\"" + key + "\"\\s*:\\s*\"").matcher(json);
+        if (!m.find()) return null;
+        StringBuilder sb = new StringBuilder();
+        int i = m.end();
+        while (i < json.length()) {
+            char c = json.charAt(i++);
+            if (c == '"') return sb.toString();
+            if (c == '\\' && i < json.length()) {
+                char e = json.charAt(i++);
+                switch (e) {
+                    case 'n': sb.append('\n'); break;
+                    case 't': sb.append('\t'); break;
+                    case 'r': sb.append('\r'); break;
+                    case 'b': sb.append('\b'); break;
+                    case 'f': sb.append('\f'); break;
+                    case 'u':
+                        if (i + 4 <= json.length()) {
+                            try {
+                                sb.append((char) Integer.parseInt(
+                                        json.substring(i, i + 4), 16));
+                            } catch (NumberFormatException ex) {
+                                throw new IOException("update.json 的 " + key + " 转义不对");
+                            }
+                            i += 4;
+                        }
+                        break;
+                    default: sb.append(e); break;
+                }
+            } else {
+                sb.append(c);
+            }
+        }
+        throw new IOException("update.json 的 " + key + " 没结束");
     }
 
     static boolean isNewer(Info i, int curVersionCode) {
