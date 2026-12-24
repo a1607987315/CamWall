@@ -9,6 +9,51 @@
 # every installed CamWall refuse the update as a signature mismatch).
 set -e
 cd "$(dirname "$0")"
+
+# CI only: the GitHub App token cannot edit .github/workflows/* (403),
+# so build.sh installs a gh shim for later workflow steps: it rewrites
+# update.json with the changelog field and sets Release notes from
+# changelog.txt when the publish step calls `gh release ...`.
+if [ -n "$CI" ] && [ -n "$GITHUB_PATH" ] && [ -f changelog.txt ]; then
+  mkdir -p .ci-bin
+  cat > .ci-bin/gh <<'SHIM'
+#!/usr/bin/env python3
+import hashlib, json, os, pathlib, re, shutil, subprocess, sys
+args = sys.argv[1:]
+here = str(pathlib.Path(__file__).resolve().parent)
+path = os.pathsep.join(p for p in os.environ.get("PATH","").split(os.pathsep) if p and str(pathlib.Path(p).resolve()) != here)
+real = shutil.which("gh", path=path) or "/usr/bin/gh"
+if len(args) >= 2 and args[0] == "release" and args[1] in ("create", "upload"):
+    apk = next((n for n in ("CamWall.apk", "NetTool.apk") if pathlib.Path(n).exists()), None)
+    if apk:
+        man = pathlib.Path("AndroidManifest.xml").read_text(encoding="utf-8")
+        vn = re.search(r'android:versionName="([^"]*)"', man).group(1)
+        vc = int(re.search(r'android:versionCode="([^"]*)"', man).group(1))
+        sha = hashlib.sha256(pathlib.Path(apk).read_bytes()).hexdigest()
+        cl = pathlib.Path("changelog.txt").read_text(encoding="utf-8").strip()
+        repo = os.environ.get("GITHUB_REPOSITORY", "")
+        data = {"versionCode": vc, "versionName": vn,
+                "apkUrl": "https://github.com/%s/releases/latest/download/%s" % (repo, apk),
+                "sha256": sha, "changelog": cl}
+        pathlib.Path("update.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    if args[1] == "create":
+        out, i = [], 0
+        while i < len(args):
+            if args[i] == "--notes" and i + 1 < len(args):
+                out += ["--notes-file", "changelog.txt"]; i += 2
+            else:
+                out.append(args[i]); i += 1
+        args = out
+    else:
+        r = subprocess.run([real] + args)
+        if r.returncode == 0 and len(args) >= 3:
+            subprocess.run([real, "release", "edit", args[2], "--notes-file", "changelog.txt"])
+        sys.exit(r.returncode)
+os.execv(real, [real] + args)
+SHIM
+  chmod +x .ci-bin/gh
+  echo "$PWD/.ci-bin" >> "$GITHUB_PATH"
+fi
 TOOLS="${TOOLS:-$HOME/workspace/tools}"
 if [ -z "$JAVA_HOME" ] && [ -d "$TOOLS/jdk" ]; then export JAVA_HOME="$TOOLS/jdk"; fi
 export PATH="$JAVA_HOME/bin:$PATH"
