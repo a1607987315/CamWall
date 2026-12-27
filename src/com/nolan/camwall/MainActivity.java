@@ -133,8 +133,8 @@ public class MainActivity extends Activity {
     private TextView updateStatusView;
     private TextView helpBar; // 3.7 bottom help bar (focus/long-press)
     private volatile boolean updateBusy = false;
-    private static final String APP_VERSION_NAME = "3.15";
-    private static final int APP_VERSION_CODE = 36;
+    private static final String APP_VERSION_NAME = "3.16";
+    private static final int APP_VERSION_CODE = 37;
     // 3.13: set when update install is waiting on the unknown-sources
     // grant; onResume retries the installer once the user returns.
     private boolean pendingInstallAfterGrant = false;
@@ -191,6 +191,7 @@ public class MainActivity extends Activity {
     private boolean ptzForceMode = false;
     private int ptzSpeed = 50; // web UI: slider 0-10 (default 5) x10
     private volatile String ptzLog = "";
+    private final List<String> ptzPresetTokens = new ArrayList<String>();
     private boolean overlayShown = true;
     private final Runnable hideOverlayTask = new Runnable() {
         @Override public void run() {
@@ -218,10 +219,10 @@ public class MainActivity extends Activity {
     private volatile String qrIpError = "";
     private EditText setBaseInput, setUserInput, setPassInput;
     private EditText setCfIdInput, setCfSecretInput;
-    private SegGroup setModeGroup, setProtoGroup;
+    private SegGroup setModeGroup, setProtoGroup, setApiGroup;
     private LinearLayout setHistoryBox;
     private String qrPrefillBase = "", qrPrefillUser = "";
-    private String qrPrefillMode = "auto", qrPrefillProto = "FLV";
+    private String qrPrefillMode = "auto", qrPrefillProto = "FLV", qrPrefillApi = "auto";
     private final Runnable qrTimeoutTask = new Runnable() {
         @Override public void run() {
             stopQrConfig();
@@ -1414,6 +1415,7 @@ public class MainActivity extends Activity {
         qrPrefillUser = setUserInput != null ? setUserInput.getText().toString() : username;
         qrPrefillMode = setModeGroup != null ? setModeGroup.value() : mode;
         qrPrefillProto = setProtoGroup != null ? setProtoGroup.value() : protocol;
+        qrPrefillApi = setApiGroup != null ? setApiGroup.value() : apiType;
         qrIpError = "";
         final List<IpCand> cands = ipCandidates();
         String serverError = "";
@@ -1725,6 +1727,7 @@ public class MainActivity extends Activity {
             String curUser = qrPrefillUser;
             String curProto = qrPrefillProto;
             String curMode = qrPrefillMode;
+            String curApi = qrPrefillApi;
             String html = "<!doctype html><html><head><meta charset=utf-8>"
                     + "<meta name=viewport content='width=device-width,initial-scale=1'>"
                     + "<title>CamWall 配置</title><style>"
@@ -1735,9 +1738,9 @@ public class MainActivity extends Activity {
                     + "background:#00acc1;color:#fff;border:0;border-radius:8px}</style></head><body>"
                     + "<h2>CamWall 监控墙配置</h2>"
                     + "<form method=post action='/submit?t=" + qrToken + "'>"
-                    + "<label>EasyNVR 地址</label>"
+                    + "<label>服务器地址（EasyNVR :10000 / MiBeeNvr :9090或9091）</label>"
                     + "<input name=base value='" + htmlEscape(curBase)
-                    + "' placeholder='如 192.168.100.90:10000' required>"
+                    + "' placeholder='如 192.168.100.90:9091' required>"
                     + "<label>用户名</label>"
                     + "<input name=username value='" + htmlEscape(curUser) + "'>"
                     + "<label>密码（留空则不修改盒子现有密码）</label>"
@@ -1751,6 +1754,11 @@ public class MainActivity extends Activity {
                     + "<input name=cfClientSecret type=password autocomplete=off>"
                     + "<p>填了 service token 后盒子请求 EasyNVR 会自动带 Access 请求头，日常不用再登录；"
                     + "局域网直连不用填。不要把 Id/Secret 发聊天或截图外传。</p>"
+                    + "<label>接口类型</label><select name=apiType>"
+                    + optionHtml("auto", "自动检测（EasyNVR）", curApi)
+                    + optionHtml("mibee", "MiBeeNvr", curApi)
+                    + optionHtml("se", "EasyNVR v7.7", curApi)
+                    + optionHtml("legacy", "旧版 EasyNVR", curApi) + "</select>"
                     + "<label>模式</label><select name=mode>"
                     + optionHtml("auto", "自动发现通道", curMode)
                     + optionHtml("manual", "手动通道", curMode)
@@ -1810,6 +1818,9 @@ public class MainActivity extends Activity {
                     }
                     if (setModeGroup != null && form.get("mode") != null) {
                         setModeGroup.selectByValue(form.get("mode"));
+                    }
+                    if (setApiGroup != null && form.get("apiType") != null) {
+                        setApiGroup.selectByValue(form.get("apiType"));
                     }
                     if (setProtoGroup != null && form.get("protocol") != null) {
                         setProtoGroup.selectByValue(form.get("protocol"));
@@ -2423,7 +2434,7 @@ public class MainActivity extends Activity {
         title.setTypeface(Typeface.DEFAULT_BOLD);
         box.addView(title);
         TextView subtitle = new TextView(this);
-        subtitle.setText("EasyNVR 通道 · 多路播放 · 云台控制");
+        subtitle.setText("EasyNVR / MiBeeNvr 通道 · 多路播放 · 云台控制");
         subtitle.setTextColor(UI_MUTED);
         subtitle.setTextSize(14);
         subtitle.setPadding(dp(2), dp(8), 0, dp(6));
@@ -2438,14 +2449,14 @@ public class MainActivity extends Activity {
                 new String[]{"auto", "manual", "direct"}, mode);
         cur.addView(modeGroup.view);
         setModeGroup = modeGroup;
-        modeGroup.setHelp("自动发现：登录 EasyNVR 自动列通道（推荐）。手动通道：按起始号拼通道。直连地址：逐行粘贴播放地址。");
+        modeGroup.setHelp("自动发现：登录服务器自动列通道（推荐，EasyNVR/MiBeeNvr 都支持）。手动通道：按起始号拼通道。直连地址：逐行粘贴播放地址。");
 
-        cur.addView(label("EasyNVR 地址"));
+        cur.addView(label("服务器地址（EasyNVR / MiBeeNvr）"));
         final EditText baseInput = input(base, false);
-        baseInput.setHint("例如 http://192.168.100.90:10000（可不写 http://）");
+        baseInput.setHint("EasyNVR :10000 / MiBeeNvr :9090或9091（可不写 http://）");
         cur.addView(baseInput);
         setBaseInput = baseInput;
-        attachHelp(baseInput, "局域网 IP 或反代/Tunnel 域名，可带路径前缀。不要写 Basic Auth 用户密码在地址里，会顶掉 EasyNVR 登录；走 Tunnel 在下方填 Access service token。");
+        attachHelp(baseInput, "局域网 IP 或反代/Tunnel 域名，可带路径前缀。MiBeeNvr 填 Web 地址如 http://192.168.100.90:9091，接口类型选 MiBeeNvr。不要把用户密码写进地址。");
         // 2.3: phone QR fill (remote typing is painful). 3.14: moved
         // directly under the address field and renamed to say both
         // jobs -- buried under the URL history as "填入" only, the
@@ -2470,10 +2481,11 @@ public class MainActivity extends Activity {
 
         cur.addView(label("接口类型"));
         final SegGroup apiGroup = new SegGroup("接口类型",
-                new String[]{"自动检测", "旧版 EasyNVR", "新版 v7.7"},
-                new String[]{"auto", "legacy", "se"}, apiType);
+                new String[]{"自动检测", "EasyNVR v7.7", "MiBeeNvr", "旧版 EasyNVR"},
+                new String[]{"auto", "se", "mibee", "legacy"}, apiType);
         cur.addView(apiGroup.view);
-        apiGroup.setHelp("EasyNVR v7.7 选自动检测即可，Web 端口 10000。");
+        setApiGroup = apiGroup;
+        apiGroup.setHelp("EasyNVR v7.7 选自动检测（端口10000）；MiBeeNvr 必须选 MiBeeNvr（Web端口9090/9091，用户名一般 admin）。");
 
         cur.addView(label("手动通道 ID"));
         final EditText deviceInput = input(deviceId, false);
@@ -2481,13 +2493,13 @@ public class MainActivity extends Activity {
         cur.addView(deviceInput);
         attachHelp(deviceInput, "一般留空自动发现；手动模式且知道通道 ID 时才填。");
 
-        cur.addView(label("EasyNVR 用户名"));
+        cur.addView(label("用户名（MiBeeNvr 一般 admin）"));
         final EditText userInput = input(username, false);
         cur.addView(userInput);
         setUserInput = userInput;
-        attachHelp(userInput, "v7.7 必填，就是 EasyNVR 网页登录的账号。");
+        attachHelp(userInput, "网页登录账号。MiBeeNvr 留空按 admin 处理。");
 
-        cur.addView(label("EasyNVR 密码"));
+        cur.addView(label("密码"));
         final EditText passInput = input(password, false);
         passInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         cur.addView(passInput);
@@ -2552,7 +2564,7 @@ public class MainActivity extends Activity {
                 new String[]{"FLV", "HLS", "RTSP"}, protocol);
         cur.addView(protoGroup.view);
         setProtoGroup = protoGroup;
-        protoGroup.setHelp("FLV 推荐：走 Web 端口 10000 内置解码。HLS 可能只有占位图，RTSP 跨网段麻烦。选哪个严格先走哪个，失败才换并记录原因。");
+        protoGroup.setHelp("FLV 推荐：走 Web 端口内置解码，小米全志/安卓4都走这条。MiBeeNvr 的 HLS 也是真实画面；RTSP 需 MiBee 开 RTSP 输出（9091对应8555、9090对应8554）。选哪个先走哪个，失败才换并记录。");
 
         cur = card(box, "解码与同时播放");
         cur.addView(label("解码方式"));
@@ -2639,7 +2651,7 @@ public class MainActivity extends Activity {
                 String b = baseInput.getText().toString().trim();
                 String m = modeGroup.value();
                 if (!"direct".equals(m) && b.length() == 0) {
-                    Toast.makeText(MainActivity.this, "请填 EasyNVR 地址", Toast.LENGTH_LONG).show();
+                    Toast.makeText(MainActivity.this, "请填服务器地址", Toast.LENGTH_LONG).show();
                     return;
                 }
                 if ("direct".equals(m) && directInput.getText().toString().trim().length() == 0) {
@@ -2874,7 +2886,7 @@ public class MainActivity extends Activity {
                                 final Button btn) {
         final String testBase = normalizeBase(rawBase);
         if (testBase.length() == 0) {
-            Toast.makeText(this, "请先填 EasyNVR 地址", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "请先填服务器地址", Toast.LENGTH_LONG).show();
             return;
         }
         btn.setEnabled(false);
@@ -2967,7 +2979,7 @@ public class MainActivity extends Activity {
                         msg = "地址：" + mask(testBase)
                                 + "\nCloudflare Access service token："
                                 + cfAccessStateText()
-                                + "\n接口类型：" + ("se".equals(effective) ? "新版 v7.7" : "旧版 EasyNVR")
+                                + "\n接口类型：" + ("mibee".equals(effective) ? "MiBeeNvr" : "se".equals(effective) ? "EasyNVR v7.7" : "旧版 EasyNVR")
                                 + "\n共 " + infos.size() + " 个通道：" + names.toString()
                                 + hlsNote + "\n\n点「保存并开始播放」即可。"
                                 + (log.length() > 0 ? "\n\n检测过程：\n" + log : "");
@@ -2975,13 +2987,13 @@ public class MainActivity extends Activity {
                             && !log.contains("HTTP")) {
                         title = "连接失败（地址连不上）";
                         msg = "连不上 " + mask(testBase)
-                                + "\n\n请检查：IP/端口是否正确、手机/盒子与 NAS 是否同一局域网、EasyNVR 是否在运行。"
+                                + "\n\n请检查：IP/端口是否正确、盒子与 NAS 是否同一局域网、服务是否在运行。MiBeeNvr 端口 9090/9091 且接口类型选 MiBeeNvr。"
                                 + (lastHttpError.length() > 0 ? "\n\n错误：" + lastHttpError : "")
                                 + "\n\n检测过程：\n" + log;
                     } else if (log.contains("HTTP 401") || log.contains("HTTP 403")) {
                         title = "需要登录（HTTP 401/403）";
                         msg = "地址能连上，但接口要求登录。"
-                                + "\n请填上 EasyNVR 用户名/密码（网页登录的账号密码）再测；密码错太多次会锁账号，别反复试错密码。"
+                                + "\n请填上网页登录的用户名/密码再测（MiBeeNvr 用户名一般 admin）；别反复试错密码。"
                                 + "\nCloudflare Access service token："
                                 + cfAccessStateText()
                                 + (cfAccessConfigured()
@@ -2995,14 +3007,14 @@ public class MainActivity extends Activity {
                     } else if (log.contains("HTTP 404")) {
                         title = "接口不存在（HTTP 404）";
                         msg = "地址能连上，但接口路径不存在。"
-                                + "\n请确认地址带 Web 端口 10000（如 http://192.168.100.90:10000），接口类型选「自动检测」，并填用户名/密码。"
+                                + "\n请确认地址带 Web 端口（EasyNVR 10000 / MiBeeNvr 9090或9091）且接口类型选对，并填用户名/密码。"
                                 + "\n也可以用直连模式：从 EasyNVR 网页复制播放地址逐路粘贴。"
                                 + "\n\n检测过程：\n" + log;
                     } else {
                         title = "连上了，但没拿到通道";
                         msg = "地址：" + mask(testBase)
-                                + "\n接口类型：" + ("se".equals(effective) ? "新版 v7.7" : "旧版 EasyNVR")
-                                + "\n\n先确认 EasyNVR 网页里已经添加了设备/通道；也可改用「手动通道」模式，"
+                                + "\n接口类型：" + ("mibee".equals(effective) ? "MiBeeNvr" : "se".equals(effective) ? "EasyNVR v7.7" : "旧版 EasyNVR")
+                                + "\n\n先确认网页里已经添加了设备/通道；也可改用「手动通道」模式，"
                                 + "或用直连模式粘贴网页复制的播放地址。"
                                 + "\n\n检测过程：\n" + log;
                     }
@@ -3442,7 +3454,7 @@ public class MainActivity extends Activity {
             return;
         }
         ptzMode = !ptzMode;
-        if (ptzMode && seToken.length() == 0 && username.length() > 0) {
+        if (ptzMode && !isMiBee() && seToken.length() == 0 && username.length() > 0) {
             // Pre-warm login so the first key press does not pay for it.
             ptzExec.execute(new Runnable() {
                 @Override public void run() { loginSe(); }
@@ -3712,14 +3724,34 @@ public class MainActivity extends Activity {
                 long t0 = System.currentTimeMillis();
                 try {
                     JSONObject body = new JSONObject();
-                    body.put("speed", start ? speed : 0);
-                    body.put("direction", direction);
-                    body.put("channel_id", c.channelId);
-                    String path = "/devices/" + c.deviceId
-                            + (start ? "/ptz/start" : "/ptz/stop");
-                    // Short timeouts: PTZ must feel instant; a hung request
-                    // must not stall the next command for 6-10s.
-                    String[] res = apiPostSe(path, body.toString(), 1500, 2500);
+                    String path;
+                    String[] res;
+                    if (isMiBee()) {
+                        double v = speed / 100.0;
+                        double pan = 0, tilt = 0, zoom = 0;
+                        if (direction.contains("LEFT")) pan = -v;
+                        if (direction.contains("RIGHT")) pan = v;
+                        if (direction.contains("TOP")) tilt = v;
+                        if (direction.contains("BOTTOM")) tilt = -v;
+                        if ("ZOOM_IN".equals(direction)) zoom = v;
+                        if ("ZOOM_OUT".equals(direction)) zoom = -v;
+                        body.put("pan", pan);
+                        body.put("tilt", tilt);
+                        body.put("zoom", zoom);
+                        path = "/api/cameras/" + encId(c.channelId)
+                                + (start ? "/ptz/move" : "/ptz/stop");
+                        res = httpPost(apiUrl(path),
+                                start ? body.toString() : "{}", 1500, 2500);
+                    } else {
+                        body.put("speed", start ? speed : 0);
+                        body.put("direction", direction);
+                        body.put("channel_id", c.channelId);
+                        path = "/devices/" + c.deviceId
+                                + (start ? "/ptz/start" : "/ptz/stop");
+                        // Short timeouts: PTZ must feel instant; a hung
+                        // request must not stall the next command.
+                        res = apiPostSe(path, body.toString(), 1500, 2500);
+                    }
                     long ms = System.currentTimeMillis() - t0;
                     ptzLastMs = ms;
                     final String result = res == null
@@ -3754,21 +3786,35 @@ public class MainActivity extends Activity {
         if (c == null) return;
         new Thread(new Runnable() {
             @Override public void run() {
-                String[] res = apiGetSe("/devices/preset?device_id=" + c.deviceId
-                        + "&channel_id=" + c.channelId);
+                String[] res = isMiBee()
+                        ? httpGet(apiUrl("/api/cameras/" + encId(c.channelId)
+                                + "/ptz/presets"))
+                        : apiGetSe("/devices/preset?device_id=" + c.deviceId
+                                + "&channel_id=" + c.channelId);
+                ptzPresetTokens.clear();
                 final List<String> names = new ArrayList<String>();
                 final List<Integer> indexes = new ArrayList<Integer>();
                 String err = null;
                 try {
                     if (res != null && "200".equals(res[0])) {
-                        JSONArray items = new JSONObject(res[1])
-                                .optJSONArray("items");
+                        String b = res[1].trim();
+                        JSONArray items = b.startsWith("[")
+                                ? new JSONArray(b)
+                                : new JSONObject(b).optJSONArray("items");
+                        if (items == null && !b.startsWith("["))
+                            items = new JSONObject(b).optJSONArray("presets");
                         if (items != null) {
                             for (int i = 0; i < items.length(); i++) {
                                 JSONObject it = items.optJSONObject(i);
                                 if (it == null) continue;
                                 int idx = it.optInt("index", i + 1);
                                 String name = it.optString("name", "");
+                                if (isMiBee()) {
+                                    String tok = it.optString("token", "");
+                                    if (tok.length() == 0) tok = it.optString("id", "");
+                                    ptzPresetTokens.add(tok);
+                                    idx = ptzPresetTokens.size() - 1;
+                                }
                                 indexes.add(idx);
                                 names.add(idx + ". " + (name.length() > 0
                                         ? name : "预置位 " + idx));
@@ -3816,8 +3862,16 @@ public class MainActivity extends Activity {
     private void gotoPreset(final Channel c, final int index) {
         new Thread(new Runnable() {
             @Override public void run() {
-                String[] res = apiPostSe("/devices/" + c.deviceId
-                        + "/preset/" + index + "?channel_id=" + c.channelId, "{}");
+                String[] res;
+                if (isMiBee()) {
+                    String tok = index >= 0 && index < ptzPresetTokens.size()
+                            ? ptzPresetTokens.get(index) : "";
+                    res = httpPost(apiUrl("/api/cameras/" + encId(c.channelId)
+                            + "/ptz/presets/" + encId(tok) + "/goto"), "{}");
+                } else {
+                    res = apiPostSe("/devices/" + c.deviceId
+                            + "/preset/" + index + "?channel_id=" + c.channelId, "{}");
+                }
                 final String result = res == null ? "连不上"
                         : "HTTP " + res[0] + " " + snippet(res[1], 120);
                 ptzLog = "跳转预置位 " + index + " -> " + result;
@@ -3865,7 +3919,7 @@ public class MainActivity extends Activity {
             buildChannels(manualInfos());
         } else {
             TextView loading = new TextView(this);
-            loading.setText("正在从 EasyNVR 获取通道列表…");
+            loading.setText(isMiBee() ? "正在从 MiBeeNvr 获取摄像头列表…" : "正在从 EasyNVR 获取通道列表…");
             loading.setTextColor(UI_IDLE);
             loading.setTextSize(19);
             loading.setTypeface(Typeface.DEFAULT_BOLD);
@@ -4292,7 +4346,7 @@ public class MainActivity extends Activity {
             // 3.6: pre-warm login so the first direction press is instant,
             // and tell the user the fullscreen key map once per entry.
             if (c.ptzSupported || ptzForceMode || c.ptzForce) {
-                if (seToken.length() == 0 && username.length() > 0) {
+                if (!isMiBee() && seToken.length() == 0 && username.length() > 0) {
                     ptzExec.execute(new Runnable() {
                         @Override public void run() { loginSe(); }
                     });
@@ -4376,6 +4430,7 @@ public class MainActivity extends Activity {
     }
 
     private List<ChannelInfo> fetchChannelInfos() {
+        if ("mibee".equals(effectiveApi())) return fetchMiBeeChannelInfos();
         if ("se".equals(effectiveApi())) return fetchSeChannelInfos();
         String[] res = apiGet(apiUrl("/api/v1/getchannels?start=0&limit=64"));
         if (res == null) return null;
@@ -4401,8 +4456,104 @@ public class MainActivity extends Activity {
         // instance. "auto"/"se" both mean the v7.7 API; the legacy
         // EasyDarwin-style API is only used when explicitly selected.
         if ("legacy".equals(apiType)) return "legacy";
+        if ("mibee".equals(apiType)) { detectedApi = "mibee"; return "mibee"; }
         detectedApi = "se";
         return "se";
+    }
+
+    // ---------- MiBeeNvr API (v0.17 docs) ----------
+    // GET /api/cameras (BasicAuth) -> [{id,name,protocol,encoding,
+    // enabled,status}]; live: /api/cameras/{id}/stream.flv,
+    // /api/cameras/{id}/stream/index.m3u8, rtsp://host:8554/{id};
+    // PTZ: POST /api/cameras/{id}/ptz/move {pan,tilt,zoom} + /ptz/stop.
+    private boolean isMiBee() { return "mibee".equals(apiType); }
+
+    private String basicAuthHeader() {
+        String user = username.length() > 0 ? username : "admin";
+        try {
+            return "Basic " + Base64.encodeToString(
+                    (user + ":" + password).getBytes("UTF-8"), Base64.NO_WRAP);
+        } catch (Exception e) { return ""; }
+    }
+
+    private String encId(String id) {
+        try { return URLEncoder.encode(id, "UTF-8").replace("+", "%20"); }
+        catch (Exception e) { return id; }
+    }
+
+    private List<ChannelInfo> fetchMiBeeChannelInfos() {
+        String[] res = httpGet(apiUrl("/api/cameras"));
+        if (res == null) {
+            dlog("MiBee GET /api/cameras -> 连不上"
+                    + (lastHttpError.length() > 0 ? " (" + lastHttpError + ")" : ""));
+            return null;
+        }
+        dlog("MiBee GET /api/cameras -> HTTP " + res[0]);
+        if (!"200".equals(res[0])) {
+            dlog("/api/cameras 返回: " + snippet(res[1], 200));
+            return null;
+        }
+        try {
+            String body = res[1].trim();
+            JSONArray arr;
+            if (body.startsWith("[")) {
+                arr = new JSONArray(body);
+            } else {
+                JSONObject root = new JSONObject(body);
+                arr = root.optJSONArray("cameras");
+                if (arr == null) arr = root.optJSONArray("items");
+                if (arr == null) arr = root.optJSONArray("data");
+            }
+            if (arr == null) return null;
+            List<ChannelInfo> infos = new ArrayList<ChannelInfo>();
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject ch = arr.optJSONObject(i);
+                if (ch == null) continue;
+                if (ch.has("enabled") && !ch.optBoolean("enabled", true)) continue;
+                ChannelInfo ci = new ChannelInfo();
+                ci.channelId = ch.optString("id", "");
+                if (ci.channelId.length() == 0) continue;
+                ci.deviceId = ci.channelId;
+                ci.channelNo = infos.size() + 1;
+                ci.name = ch.optString("name", "");
+                if (ci.name.length() == 0) ci.name = ci.channelId;
+                String st = ch.optString("status", "").toLowerCase();
+                ci.playingStatus = st;
+                ci.online = !(st.contains("offline") || st.contains("error")
+                        || st.contains("stop") || st.contains("disabled"));
+                ci.serverPlaying = st.contains("record") || st.contains("playing")
+                        || st.contains("online") || st.contains("stream");
+                ci.chanProtocol = ch.optString("protocol", "");
+                String enc = ch.optString("encoding", "");
+                if (enc.length() > 0) ci.chanProtocol += "/" + enc;
+                String proto = ch.optString("protocol", "").toLowerCase();
+                ci.ptzSupported = proto.contains("onvif") || proto.contains("xiaomi")
+                        || proto.contains("gb28181") || proto.contains("gb");
+                infos.add(ci);
+            }
+            dlog("MiBee 解析到 " + infos.size() + " 台摄像头");
+            return infos;
+        } catch (Exception e) {
+            dlog("MiBee 通道解析失败: " + e);
+            return null;
+        }
+    }
+
+    private String miBeeStreamUrl(Channel c) {
+        String id = encId(c.channelId);
+        if ("HLS".equals(c.currentProtocol)) {
+            return apiUrl("/api/cameras/" + id + "/stream/index.m3u8");
+        }
+        if ("RTSP".equals(c.currentProtocol)) {
+            URL u = parseBase();
+            String host = u != null ? u.getHost() : "";
+            int webPort = u != null ? u.getPort() : -1;
+            // compose 映射: Web 9091 -> RTSP 8555; 默认 Web 9090 -> 8554
+            int rtspPort = webPort == 9091 ? 8555 : 8554;
+            if (host.contains(":")) host = "[" + host + "]";
+            return "rtsp://" + host + ":" + rtspPort + "/" + id;
+        }
+        return apiUrl("/api/cameras/" + id + "/stream.flv");
     }
 
     // ---------- EasyNVR v7.7 API (verified on local v7.7.423) ----------
@@ -4782,6 +4933,28 @@ public class MainActivity extends Activity {
         new Thread(new Runnable() {
             @Override
             public void run() {
+                if (isMiBee()) {
+                    if (c.channelId == null || c.channelId.length() == 0
+                            || c.channelId.matches("\\d+")) {
+                        List<ChannelInfo> infos = fetchMiBeeChannelInfos();
+                        int idx = c.channelNo - startChannel;
+                        if (infos != null && idx >= 0 && idx < infos.size()) {
+                            c.channelId = infos.get(idx).channelId;
+                            c.deviceId = infos.get(idx).deviceId;
+                        }
+                    }
+                    if (c.channelId == null || c.channelId.length() == 0) {
+                        c.lastError = "没拿到 MiBee 摄像头 ID（检查地址/账号密码，接口类型选 MiBeeNvr）";
+                        scheduleRetry(c, "没拿到摄像头，检查账号/地址");
+                        return;
+                    }
+                    String url = miBeeStreamUrl(c);
+                    c.lastApiUrl = mask(url);
+                    c.lastRawUrl = url;
+                    c.protoReason = "MiBeeNvr " + c.currentProtocol + " 直连";
+                    playUrl(c, gen, url);
+                    return;
+                }
                 boolean se = "se".equals(effectiveApi());
                 String api;
                 String[] res;
@@ -4933,7 +5106,9 @@ public class MainActivity extends Activity {
                     c.flvFirstByteMs = -1;
                     c.playerState = "FLV拉流中";
                     Map<String, String> headers = new HashMap<String, String>();
-                    if (seToken.length() > 0) {
+                    if (isMiBee()) {
+                        headers.put("Authorization", basicAuthHeader());
+                    } else if (seToken.length() > 0) {
                         headers.put("Authorization", "Bearer " + seToken);
                     }
                     if (cookie.length() > 0) headers.put("Cookie", cookie);
@@ -5472,6 +5647,8 @@ public class MainActivity extends Activity {
                 String cred = java.net.URLDecoder.decode(userInfo, "UTF-8");
                 conn.setRequestProperty("Authorization", "Basic "
                         + Base64.encodeToString(cred.getBytes("UTF-8"), Base64.NO_WRAP));
+            } else if (isMiBee()) {
+                conn.setRequestProperty("Authorization", basicAuthHeader());
             } else if (seToken.length() > 0) {
                 conn.setRequestProperty("Authorization", "Bearer " + seToken);
             }
@@ -5564,6 +5741,8 @@ public class MainActivity extends Activity {
                 String cred = java.net.URLDecoder.decode(userInfo, "UTF-8");
                 conn.setRequestProperty("Authorization", "Basic "
                         + Base64.encodeToString(cred.getBytes("UTF-8"), Base64.NO_WRAP));
+            } else if (isMiBee()) {
+                conn.setRequestProperty("Authorization", basicAuthHeader());
             } else if (seToken.length() > 0) {
                 conn.setRequestProperty("Authorization", "Bearer " + seToken);
             }
@@ -5776,6 +5955,7 @@ public class MainActivity extends Activity {
                 new Thread(new Runnable() {
                     @Override
                     public void run() {
+                        if (isMiBee()) return;
                         boolean se = "se".equals(effectiveApi());
                         for (Channel c : snapshot) {
                             if (c.directUrl != null) continue;
@@ -5944,6 +6124,8 @@ public class MainActivity extends Activity {
                     conn.setRequestProperty("Authorization", "Basic "
                             + Base64.encodeToString(cred.getBytes("UTF-8"),
                             Base64.NO_WRAP));
+                } else if (isMiBee()) {
+                    conn.setRequestProperty("Authorization", basicAuthHeader());
                 } else if (seToken.length() > 0) {
                     conn.setRequestProperty("Authorization", "Bearer " + seToken);
                 }
